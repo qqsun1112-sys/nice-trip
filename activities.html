@@ -419,6 +419,8 @@ document.addEventListener("DOMContentLoaded",async()=>{
       : `<small>${ntEsc(ntService(a.service))}</small><b>${ntEsc(a.title.replace("小旅行",""))}</b><em>${ntEsc(a.summary||"文化 × 健康 × 公益 × 永續")}</em><span>${ntEsc(a.event_date?a.event_date.slice(5).replace("-","."):"公益")}</span>`;
     const facts=`${ntEsc(ntRegion(a))}｜${ntDate(a.event_date)}${a.start_time?`｜${ntEsc(String(a.start_time).slice(0,5))}${a.end_time?"–"+ntEsc(String(a.end_time).slice(0,5)):""}`:""}`;
     let action="";
+    const eventKey=a.slug||a.id||"";
+    const detailUrl=eventKey?"activity-detail.html?event="+encodeURIComponent(eventKey):"";
     const deadlineClosed=!!(a.registration_deadline&&ntDeadline(a.registration_deadline)<=now);
     const capacityFull=a.remaining!=null&&Number(a.remaining)<=0;
     if(a.status==="full"||capacityFull) action='<div class="pendingOfficial"><small>本場已額滿，感謝支持</small></div>';
@@ -426,7 +428,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
     else if(a.status==="paused") action='<div class="pendingOfficial"><small>本場暫停報名，恢復後將於官網重新開放</small></div>';
     else if(a.status==="closed") action='<div class="pendingOfficial"><small>本場已停止報名</small></div>';
     else if(a.status==="postponed") action='<div class="pendingOfficial"><small>活動延期，新日期確認後於官網公告</small></div>';
-    else if(a.status==="open"&&!deadlineClosed&&!capacityFull){const eventKey=a.slug||a.id||""; action=eventKey?`<a class="btn" href="activity-detail.html?event=${encodeURIComponent(eventKey)}">查看活動詳情 →</a>`:'<div class="pendingOfficial"><small>報名資訊即將公布</small></div>';} else if(deadlineClosed) action='<div class="pendingOfficial"><small>本場報名已截止</small></div>'; else if(capacityFull) action='<div class="pendingOfficial"><small>本場已額滿</small></div>'; 
+    else if(a.status==="open"||(a.status==="upcoming"&&detailUrl&&a.official_url===detailUrl)){action=detailUrl?`<a class="btn" href="${detailUrl}">查看活動詳情 →</a>`:'<div class="pendingOfficial"><small>報名資訊即將公布</small></div>';} else if(deadlineClosed) action='<div class="pendingOfficial"><small>本場報名已截止</small></div>'; else if(capacityFull) action='<div class="pendingOfficial"><small>本場已額滿</small></div>'; 
     else action='<div class="pendingOfficial"><small>報名資訊即將公布</small></div>';
     const displayStatus=(a.status==="full"||capacityFull)?"已額滿":deadlineClosed?"報名截止":ntStatus(a.status);return `<article class="card" data-cat="${ntEsc(a.service)}" data-pay="${payClass}" data-activity-id="${ntEsc(a.id)}"><div class="visual activityCover activityPoster">${visual}</div><div class="body"><div class="meta">${ntEsc(ntService(a.service))}｜${isFree?"免費公益":"文化教育"} <span class="status">${ntEsc(displayStatus)}</span></div><h2>${ntEsc(a.title)}</h2>${a.summary?`<p class="ntActivitySummary">${ntEsc(a.summary)}</p>`:""}<div class="facts">${facts}</div>${action}</div></article>`;
   }).join("");

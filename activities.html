@@ -355,6 +355,13 @@ function ntApplyActivityFilter(f){
     var show=f==='all'||card.dataset.pay===f;
     card.hidden=!show;
   });
+  var countEl=document.getElementById('ntBookableCount');
+  var countedCards=document.querySelectorAll('#activityGrid .card[data-bookable]');
+  if(countEl&&countedCards.length){
+    countEl.textContent=String(Array.from(countedCards).filter(function(card){
+      return !card.hidden&&card.dataset.bookable==='true';
+    }).length);
+  }
   var routes=document.getElementById('cityRouteNetwork');
   if(routes) routes.hidden=true;
   var infoMap={
@@ -408,9 +415,6 @@ document.addEventListener("DOMContentLoaded",async()=>{
   await Promise.all(items.map(async a=>{if(a.status!=="open")return;try{const ar=await fetch("https://eanxqqctblwfhtdrhwuk.supabase.co/rest/v1/rpc/activity_public_availability",{method:"POST",headers:{apikey:"sb_publishable_C_5cBiXJWq2zVyWmgnMZbQ_W4aonYIy","Content-Type":"application/json"},body:JSON.stringify({p_slug:a.slug||a.id})}),av=await ar.json(),v=Array.isArray(av)?av[0]:av;if(ar.ok&&v&&v.remaining!=null)a.remaining=Number(v.remaining)}catch(_){}}));
   const now=new Date(),ntDeadline=v=>new Date(/[zZ]$|[+-][0-9]{2}:[0-9]{2}$/.test(v)?v:v+"+08:00");
   const isBookable=a=>a.status==="open"&&!(a.registration_deadline&&ntDeadline(a.registration_deadline)<=now)&&!(a.remaining!=null&&Number(a.remaining)<=0);
-  const bookableCount=items.filter(isBookable).length;
-  const countEl=document.getElementById("ntBookableCount");
-  if(countEl)countEl.textContent=String(bookableCount);
   grid.innerHTML=items.map(a=>{
     const isFree=a.payment==="free"||(!a.payment&&["meditation","relaxation","temple"].includes(String(a.service||"").toLowerCase()));
     const payClass=isFree?"free":"paid";
@@ -430,7 +434,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
     else if(a.status==="postponed") action='<div class="pendingOfficial"><small>活動延期，新日期確認後於官網公告</small></div>';
     else if(a.status==="open"||(a.status==="upcoming"&&detailUrl&&a.official_url===detailUrl)){action=detailUrl?`<a class="btn" href="${detailUrl}">查看活動詳情 →</a>`:'<div class="pendingOfficial"><small>報名資訊即將公布</small></div>';} else if(deadlineClosed) action='<div class="pendingOfficial"><small>本場報名已截止</small></div>'; else if(capacityFull) action='<div class="pendingOfficial"><small>本場已額滿</small></div>'; 
     else action='<div class="pendingOfficial"><small>報名資訊即將公布</small></div>';
-    const displayStatus=(a.status==="full"||capacityFull)?"已額滿":deadlineClosed?"報名截止":ntStatus(a.status);return `<article class="card" data-cat="${ntEsc(a.service)}" data-pay="${payClass}" data-activity-id="${ntEsc(a.id)}"><div class="visual activityCover activityPoster">${visual}</div><div class="body"><div class="meta">${ntEsc(ntService(a.service))}｜${isFree?"免費公益":"文化教育"} <span class="status">${ntEsc(displayStatus)}</span></div><h2>${ntEsc(a.title)}</h2>${a.summary?`<p class="ntActivitySummary">${ntEsc(a.summary)}</p>`:""}<div class="facts">${facts}</div>${action}</div></article>`;
+    const displayStatus=(a.status==="full"||capacityFull)?"已額滿":deadlineClosed?"報名截止":ntStatus(a.status);return `<article class="card" data-cat="${ntEsc(a.service)}" data-pay="${payClass}" data-bookable="${isBookable(a)}" data-activity-id="${ntEsc(a.id)}"><div class="visual activityCover activityPoster">${visual}</div><div class="body"><div class="meta">${ntEsc(ntService(a.service))}｜${isFree?"免費公益":"文化教育"} <span class="status">${ntEsc(displayStatus)}</span></div><h2>${ntEsc(a.title)}</h2>${a.summary?`<p class="ntActivitySummary">${ntEsc(a.summary)}</p>`:""}<div class="facts">${facts}</div>${action}</div></article>`;
   }).join("");
   ntApplyActivityFilter(document.querySelector(".filter.active")?.dataset.f||"all");
 });</script><script>

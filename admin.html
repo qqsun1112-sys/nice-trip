@@ -90,7 +90,81 @@ async function loadRegistrationEvents(){try{const a=await api("site_activities",
 $("#regEventFilter").onchange=()=>{regEventSlug=$("#regEventFilter").value;const r=$("#rosterEvent"),b=$("#broadcastEvent");if(r&&[...r.options].some(x=>x.value===regEventSlug))r.value=regEventSlug;if(b&&[...b.options].some(x=>x.value===regEventSlug))b.value=regEventSlug;renderList()};
 async function loadBroadcastEvents(){try{const a=await api("site_activities",{query:"?select=slug,title,event_date&published=eq.true&order=event_date.asc"});$("#broadcastEvent").innerHTML=a.map(x=>'<option value="'+esc(x.slug)+'">'+esc((x.event_date||"")+'｜'+x.title)+'</option>').join("")}catch(e){}}
 async function loadRosterEvents(){try{const a=await api("site_activities",{query:"?select=slug,title,event_date&published=eq.true&order=event_date.asc"});$("#rosterEvent").innerHTML=a.map(x=>'<option value="'+esc(x.slug)+'">'+esc((x.event_date||"")+'｜'+x.title)+'</option>').join("")}catch(e){}}
-$("#rosterExport").onclick=async()=>{const slug=regEventSlug||$("#rosterEvent").value,st=$("#rosterStatus");if(!regEventSlug){st.textContent="請先在頁面上方「選擇活動」。";return}st.textContent="正在驗證登入並取得最新名單…";try{const active=["pending_transfer","transfer_reported","confirmed","confirmed_free","waitlist"],q="?select=*&event_slug=eq."+encodeURIComponent(slug)+"&status=in.("+active.join(",")+")&order=created_at.asc",rows=await api("registrations",{query:q});if(!rows.length){st.textContent="此活動目前沒有可匯出的有效報名。";return}if(typeof XLSX==="undefined")throw new Error("Excel 元件尚未載入，請重新整理頁面後再試。");const data=rows.map(r=>({"報名編號":r.registration_no||"","姓名":r.full_name||"","電話":r.phone||"","Email":r.email||"","票種":r.ticket_type||"","人數":Number(r.quantity||1),"出生日期":r.birth_date||"","身分證字號":r.national_id||"","保險狀態":!r.insurance_opt_out&&r.birth_date&&r.national_id?"可投保":"不投保（資料未完整提供）","付款／報名狀態":regStatusLabel(r.status),"備註":r.note||""}));const ws=XLSX.utils.json_to_sheet(data);ws["!autofilter"]={ref:ws["!ref"]};ws["!freeze"]={xSplit:0,ySplit:1};ws["!cols"]=[{wch:22},{wch:12},{wch:15},{wch:28},{wch:16},{wch:8},{wch:14},{wch:18},{wch:24},{wch:18},{wch:32}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"活動名單");const event=rows[0]?.event_title||slug,date=rows[0]?.event_date||"",name=(date+"_"+event+"_完整名單").replace(/[\\/:*?"<>|]/g,"_")+".xlsx";XLSX.writeFile(wb,name);st.textContent="已下載 Excel 完整名單，共 "+rows.length+" 筆有效報名資料。"}catch(e){st.textContent=e.message}};
+$("#rosterExport").onclick = async () => {
+  const status = $("#rosterStatus");
+  if (!regEventSlug) {
+    status.textContent = "請先在頁面上方「選擇活動」。";
+    return;
+  }
+
+  status.textContent = "正在驗證登入並取得最新名單…";
+  try {
+    const slug = regEventSlug;
+    const active = ["pending_transfer", "transfer_reported", "confirmed", "confirmed_free", "waitlist"];
+    const query = "?select=*&event_slug=eq." + encodeURIComponent(slug)
+      + "&status=in.(" + active.join(",") + ")&order=created_at.asc";
+    const rows = await api("registrations", {query});
+    if (!rows.length) {
+      status.textContent = "此活動目前沒有可匯出的有效報名。";
+      return;
+    }
+    if (typeof XLSX === "undefined") {
+      throw new Error("Excel 元件尚未載入，請重新整理頁面後再試。");
+    }
+
+    const amountHeader = "金額（NT$）";
+    const currencyFormat = '"NT$ "#,##0';
+    const data = rows.map(row => {
+      const storedAmount = row.total_amount;
+      const amount = storedAmount == null || storedAmount === "" ? null : Number(storedAmount);
+      return {
+        "報名編號": row.registration_no || "",
+        "姓名": row.full_name || "",
+        "電話": row.phone || "",
+        "Email": row.email || "",
+        "票種": row.ticket_type || "",
+        "人數": Number(row.quantity || 1),
+        "出生日期": row.birth_date || "",
+        "身分證字號": row.national_id || "",
+        "保險狀態": !row.insurance_opt_out && row.birth_date && row.national_id
+          ? "可投保" : "不投保（資料未完整提供）",
+        "付款／報名狀態": regStatusLabel(row.status),
+        "備註": row.note || "",
+        [amountHeader]: Number.isFinite(amount) ? amount : null,
+      };
+    });
+
+    const sheet = XLSX.utils.json_to_sheet(data);
+    const rosterRange = sheet["!ref"];
+    sheet["!autofilter"] = {ref: rosterRange};
+    sheet["!freeze"] = {xSplit: 0, ySplit: 1};
+    sheet["!cols"] = [22, 12, 15, 28, 16, 8, 14, 18, 24, 18, 32, 17, 4, 18]
+      .map(wch => ({wch}));
+
+    const amountColumn = XLSX.utils.encode_col(Object.keys(data[0]).indexOf(amountHeader));
+    data.forEach((_, index) => {
+      const cell = sheet[amountColumn + (index + 2)];
+      if (cell?.t === "n") cell.z = currencyFormat;
+    });
+    // Keep the total outside the filter range so filtering or sorting leaves it visible.
+    XLSX.utils.sheet_add_aoa(sheet, [["報名金額合計"], [{
+      t: "n",
+      v: data.reduce((sum, row) => sum + (row[amountHeader] ?? 0), 0),
+      f: "SUM(" + amountColumn + ":" + amountColumn + ")",
+      z: currencyFormat,
+    }]], {origin: "N1"});
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, "活動名單");
+    const event = rows[0]?.event_title || slug;
+    const date = rows[0]?.event_date || "";
+    const filename = (date + "_" + event + "_完整名單").replace(/[\\/:*?"<>|]/g, "_") + ".xlsx";
+    XLSX.writeFile(workbook, filename);
+    status.textContent = "已下載 Excel 完整名單，共 " + rows.length + " 筆有效報名資料。";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+};
 async function broadcast(preview){const event_slug=regEventSlug||$("#broadcastEvent").value,audience=$("#broadcastAudience").value,subject=$("#broadcastSubject").value.trim(),message=$("#broadcastMessage").value.trim(),st=$("#broadcastStatus");if(!regEventSlug||!subject||!message){st.textContent="請先在頁面上方選擇單一活動，並填寫主旨與通知內容。";return}st.textContent=preview?"正在計算收件人數…":"正在寄送…";try{const r=await fetch(SB_URL+"/functions/v1/admin-event-broadcast",{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({event_slug,audience,subject,message,preview,notification_type:$("#broadcastType").value==="thanks"?"thanks":"event_broadcast"})}),d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"操作失敗");if(preview)st.textContent="預計寄送 "+d.count+" 人。";else st.textContent="寄送完成：成功 "+d.sent+" 人，失敗 "+d.failed+" 人。"}catch(e){st.textContent=e.message}}
 const broadcastTemplates={
  custom:{subject:"",message:"",audience:"active"},

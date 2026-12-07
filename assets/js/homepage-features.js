@@ -47,16 +47,18 @@ window.NiceTripHomepage = (() => {
       .sort((a, b) => (b.published_at || "").localeCompare(a.published_at || "") || a.slug.localeCompare(b.slug));
     const previous = previousMonth(month);
 
-    function monthlyOrder(period) {
-      const available = sorted.filter(a => !a.published_at || a.published_at.slice(0, 7) <= period);
-      if (!available.length) return [];
-      const offset = ((monthIndex(period) - monthIndex("2026-12")) * limit % available.length + available.length) % available.length;
-      const recent = available.filter(a => a.published_at?.startsWith(period)).map(a => a.slug);
-      return prioritize([...available.slice(offset), ...available.slice(0, offset)], recent);
+    function monthlyOrder(period, manualSlugs) {
+      const eligible = sorted.filter(a => !a.published_at || a.published_at.slice(0, 7) <= period);
+      const automatic = eligible.filter(a => !a.homepage_manual_only);
+      const manual = eligible.filter(a => a.homepage_manual_only && manualSlugs?.includes(a.slug));
+      if (!automatic.length) return manual;
+      const offset = ((monthIndex(period) - monthIndex("2026-12")) * limit % automatic.length + automatic.length) % automatic.length;
+      const recent = automatic.filter(a => a.published_at?.startsWith(period)).map(a => a.slug);
+      return [...prioritize([...automatic.slice(offset), ...automatic.slice(0, offset)], recent), ...manual];
     }
 
-    const previousPicks = new Set(prioritize(monthlyOrder(previous), previousSlugs).slice(0, limit).map(a => a.slug));
-    const current = monthlyOrder(month);
+    const previousPicks = new Set(prioritize(monthlyOrder(previous, previousSlugs), previousSlugs).slice(0, limit).map(a => a.slug));
+    const current = monthlyOrder(month, slugs);
     return prioritize([
       ...current.filter(a => !previousPicks.has(a.slug)),
       ...current.filter(a => previousPicks.has(a.slug))

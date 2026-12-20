@@ -25,7 +25,16 @@
  <div id="broadcastCandidates" aria-label="可勾選的收件人" style="max-height:16rem;overflow:auto"></div>
  <div id="broadcastSelectionStatus" class="status" aria-live="polite"></div>
 </div>
-<div class="field"><label>信件主旨</label><input id="broadcastSubject" placeholder="例如：美遊記｜活動前行通知"></div><div class="field full"><label>通知內容</label><textarea id="broadcastMessage" style="min-height:180px" placeholder="集合提醒、天候異動、攜帶物品、活動後問卷等"></textarea></div><div class="field full"><button class="btn secondary" id="broadcastPreview">預覽收件人數</button> <button class="btn" id="broadcastSend">確認並寄送</button><div id="broadcastStatus" class="status"></div></div></div></div><div id="list" class="list"></div>
+<div class="field"><label>信件主旨</label><input id="broadcastSubject" placeholder="例如：美遊記｜活動前行通知"></div><div class="field full"><label>通知內容</label><textarea id="broadcastMessage" style="min-height:180px" placeholder="集合提醒、天候異動、攜帶物品、活動後問卷等"></textarea></div>
+<div class="field full">
+ <label for="broadcastPhoto">活動合照（選填）</label>
+ <input id="broadcastPhoto" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-describedby="broadcastPhotoHint broadcastPhotoStatus">
+ <div id="broadcastPhotoHint" class="hint">可附上一張 JPG、PNG 或 WebP 照片，最多 5 MB。</div>
+ <div id="broadcastPhotoStatus" class="status" aria-live="polite"></div>
+ <img id="broadcastPhotoPreview" class="hidden" alt="活動合照附件預覽" style="max-width:100%;max-height:240px;object-fit:contain">
+ <div><button type="button" id="broadcastPhotoRemove" class="btn secondary hidden">移除合照</button></div>
+</div>
+<div class="field full"><button class="btn secondary" id="broadcastPreview">預覽收件人數</button> <button class="btn" id="broadcastSend">確認並寄送</button><div id="broadcastStatus" class="status"></div></div></div></div><div id="list" class="list"></div>
 </section></main>
 <script>
 const SB_URL="https://eanxqqctblwfhtdrhwuk.supabase.co";
@@ -232,7 +241,7 @@ window.setRegStatus=async(id,status)=>{if(status==="confirmed"&&!confirm("確認
 function applyViewUi(){document.querySelectorAll(".tab[data-view]").forEach(x=>x.classList.toggle("active",x.dataset.view===view));$("#sectionTitle").textContent=view==="activities"?"活動管理":view==="promotions"?"優惠管理":view==="articles"?"文章管理":view==="homepage"?"首頁推薦":view==="registrations"?"報名管理":view==="feedback"?"滿意度問卷":view==="reports"?"成效報表":view==="operations"?"營運報表":view==="growth"?"網站成長":"團體洽詢";$("#newBtn").classList.toggle("hidden",["registrations","inquiries","feedback","reports","operations","growth","promotions","homepage"].includes(view));$("#activityBuckets").classList.toggle("hidden",view!=="activities");$("#regFilterPanel").classList.toggle("hidden",view!=="registrations");$("#broadcastPanel").classList.toggle("hidden",view!=="registrations");$("#rosterPanel").classList.toggle("hidden",view!=="registrations");$("#newBtn").textContent=view==="activities"?"＋ 新增活動":view==="articles"?"＋ 新增文章":""}
 document.querySelectorAll(".tab[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;applyViewUi();$("#editor").classList.remove("open");$("#editor").innerHTML="";if(view==="registrations"){loadRegistrationEvents();loadBroadcastEvents();loadRosterEvents()}load()});
 async function loadRegistrationEvents(){try{const a=await api("site_activities",{query:"?select=slug,title,event_date&order=event_date.desc"}),sel=$("#regEventFilter");sel.innerHTML='<option value="">全部活動</option>'+a.map(x=>'<option value="'+esc(x.slug)+'">'+esc((x.event_date||"日期未定")+'｜'+x.title)+'</option>').join("");sel.value=regEventSlug}catch(e){}}
-$("#regEventFilter").onchange=()=>{regEventSlug=$("#regEventFilter").value;const r=$("#rosterEvent"),b=$("#broadcastEvent");if(r&&[...r.options].some(x=>x.value===regEventSlug))r.value=regEventSlug;if(b&&[...b.options].some(x=>x.value===regEventSlug))b.value=regEventSlug;renderList();refreshBroadcastSelection()};
+$("#regEventFilter").onchange=()=>{const nextEvent = $("#regEventFilter").value;if(nextEvent!==regEventSlug)clearBroadcastPhoto();regEventSlug=nextEvent;const r=$("#rosterEvent"),b=$("#broadcastEvent");if(r&&[...r.options].some(x=>x.value===regEventSlug))r.value=regEventSlug;if(b&&[...b.options].some(x=>x.value===regEventSlug))b.value=regEventSlug;renderList();refreshBroadcastSelection()};
 async function loadBroadcastEvents(){try{const a=await api("site_activities",{query:"?select=slug,title,event_date&published=eq.true&order=event_date.asc"});$("#broadcastEvent").innerHTML=a.map(x=>'<option value="'+esc(x.slug)+'">'+esc((x.event_date||"")+'｜'+x.title)+'</option>').join("")}catch(e){}}
 async function loadRosterEvents(){try{const a=await api("site_activities",{query:"?select=slug,title,event_date&published=eq.true&order=event_date.asc"});$("#rosterEvent").innerHTML=a.map(x=>'<option value="'+esc(x.slug)+'">'+esc((x.event_date||"")+'｜'+x.title)+'</option>').join("")}catch(e){}}
 $("#rosterExport").onclick = async () => {
@@ -313,6 +322,52 @@ $("#rosterExport").onclick = async () => {
 let broadcastSelectionLoad = 0;
 let broadcastPreviewKey = "";
 let broadcastBusy = false;
+let broadcastPhotoUrl = "";
+let broadcastPreviewPhoto = null;
+const broadcastPhotoInput = $("#broadcastPhoto");
+const maxBroadcastPhotoBytes = 5 * 1024 * 1024;
+
+function broadcastPhotoError(file) {
+  if (!file.size || file.size > maxBroadcastPhotoBytes) return "合照檔案須大於 0 且不超過 5 MB。";
+  if (!/\.(jpe?g|png|webp)$/i.test(file.name)) return "請選擇 JPG、PNG 或 WebP 照片。";
+  return "";
+}
+
+function updateBroadcastPhoto() {
+  broadcastPreviewKey = "";
+  broadcastPreviewPhoto = null;
+  $("#broadcastStatus").textContent = "";
+  const thumbnail = $("#broadcastPhotoPreview");
+  thumbnail.removeAttribute("src");
+  thumbnail.classList.add("hidden");
+  if (broadcastPhotoUrl) URL.revokeObjectURL(broadcastPhotoUrl);
+  broadcastPhotoUrl = "";
+  const file = broadcastPhotoInput.files[0];
+  $("#broadcastPhotoRemove").classList.toggle("hidden", !file);
+  const error = file ? broadcastPhotoError(file) : "";
+  $("#broadcastPhotoStatus").textContent = error || (file ? file.name : "");
+  if (!file || error) return;
+  broadcastPhotoUrl = URL.createObjectURL(file);
+  thumbnail.src = broadcastPhotoUrl;
+  thumbnail.classList.remove("hidden");
+}
+
+function clearBroadcastPhoto() {
+  broadcastPhotoInput.value = "";
+  updateBroadcastPhoto();
+}
+
+function readBroadcastPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
+    reader.onerror = () => reject(new Error("無法讀取合照，請重新選擇檔案。"));
+    reader.readAsDataURL(file);
+  });
+}
+
+broadcastPhotoInput.onchange = updateBroadcastPhoto;
+$("#broadcastPhotoRemove").onclick = clearBroadcastPhoto;
 
 async function requestBroadcast(payload) {
   const response = await fetch(SB_URL + "/functions/v1/admin-event-broadcast", {
@@ -323,6 +378,7 @@ async function requestBroadcast(payload) {
   const data = await response.json();
   if (!response.ok || !data.ok) {
     const messages = {
+      invalid_photo:"無法辨識合照，請重新選擇 5 MB 以內的 JPG、PNG 或 WebP 照片。",
       selection_required:"請至少勾選一位收件人。",
       selection_changed:"部分勾選的報名已變更，請重新勾選並預覽。",
       not_allowed:"無法讀取這場活動的報名資料，請確認管理員權限。"
@@ -412,16 +468,22 @@ async function broadcast(preview) {
       return;
     }
   }
+  const file = broadcastPhotoInput.files[0] || null;
+  const photoError = file ? broadcastPhotoError(file) : "";
+  if (photoError) {
+    status.textContent = photoError;
+    return;
+  }
   const previewKey = JSON.stringify(payload);
   if (!preview) {
-    if (selected && broadcastPreviewKey !== previewKey) {
-      status.textContent = "請先預覽目前勾選的收件人數。";
+    if ((selected || file) && (broadcastPreviewKey !== previewKey || broadcastPreviewPhoto !== file)) {
+      status.textContent = "請先預覽目前的收件人數與附件。";
       return;
     }
     const prompt = selected
       ? "確定將這封活動通知寄給勾選的 " + payload.registration_nos.length + " 筆報名對象？"
       : "確定寄送這封活動通知？每位參加者將收到獨立信件，不會看到其他人的 Email。";
-    if (!confirm(prompt)) return;
+    if (!confirm(prompt + (file ? "\n隨信附上活動合照。" : ""))) return;
   }
   const loadId = broadcastSelectionLoad;
   broadcastPreviewKey = "";
@@ -430,7 +492,9 @@ async function broadcast(preview) {
   $("#broadcastSend").disabled = true;
   status.textContent = preview ? "正在計算收件人數…" : "正在寄送…";
   try {
-    const data = await requestBroadcast({...payload, preview});
+    const photo_content = file ? await readBroadcastPhoto(file) : undefined;
+    if (loadId !== broadcastSelectionLoad || (broadcastPhotoInput.files[0] || null) !== file) return;
+    const data = await requestBroadcast({...payload, preview, photo_content});
     if (loadId !== broadcastSelectionLoad) return;
     if (preview) {
       if (selected && JSON.stringify(selectedBroadcastRegistrations()) !== JSON.stringify(payload.registration_nos)) return;
@@ -438,8 +502,14 @@ async function broadcast(preview) {
         status.textContent = "預覽人數與勾選筆數不一致，請重新讀取名單。";
         return;
       }
+      if ((broadcastPhotoInput.files[0] || null) !== file) return;
+      if (file && data.photo_attached !== true) {
+        status.textContent = "合照尚未通過附件確認，請稍後再預覽。";
+        return;
+      }
       broadcastPreviewKey = previewKey;
-      status.textContent = "預計寄送 " + data.count + " 封。";
+      broadcastPreviewPhoto = file;
+      status.textContent = "預計寄送 " + data.count + " 封" + (file ? "，每封附 1 張活動合照。" : "。");
     } else {
       status.textContent = "寄送完成：成功 " + data.sent + " 封，失敗 " + data.failed + " 封。";
     }
